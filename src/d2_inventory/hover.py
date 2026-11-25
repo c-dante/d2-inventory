@@ -33,9 +33,7 @@ class Reach:
 
     @property
     def box(self) -> Box:
-        first = self.grid.cell_box(self.columns[0], self.rows[0])
-        last = self.grid.cell_box(self.columns[-1], self.rows[-1])
-        return Box(first.left, first.top, last.right, last.bottom)
+        return self.grid.span_box(self.columns[0], self.rows[0], len(self.columns), len(self.rows))
 
 
 def reach_at(pointer: Point) -> Reach | None:

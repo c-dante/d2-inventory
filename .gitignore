@@ -4,3 +4,4 @@ __pycache__/
 !samples/*.png
 !src/d2_inventory/reference/*.png
 captures/
+gamedata/

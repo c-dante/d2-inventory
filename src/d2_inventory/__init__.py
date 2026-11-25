@@ -8,6 +8,7 @@ from d2_inventory.game_window import GameWindow
 from d2_inventory.hover import TINT_THRESHOLD, hovered_item, reach_at, tint_score
 from d2_inventory.layout import GRIDS, PAGE_LABEL, SCREEN_HEIGHT, SCREEN_WIDTH
 from d2_inventory.page import PageTracker
+from d2_inventory.process import process_session
 from d2_inventory.sweep import sweep
 
 
@@ -18,8 +19,13 @@ def main() -> None:
     snap_parser.add_argument("output", type=Path, nargs="?", default=Path("snap.png"))
     sweep_parser = commands.add_parser("sweep", help="capture every item you hover into captures/<session>/")
     sweep_parser.add_argument("--session", default=f"{datetime.now():%Y%m%d-%H%M%S}", help="session label (default: start time)")
+    process_parser = commands.add_parser("process", help="OCR the tooltips of a sweep session into its capture JSON")
+    process_parser.add_argument("session_dir", type=Path, help="e.g. captures/20261124-190630")
     args = parser.parse_args()
 
+    if args.command == "process":
+        process_session(args.session_dir)
+        return
     window = open_game_window()
     if args.command == "snap":
         snap(window, args.output)

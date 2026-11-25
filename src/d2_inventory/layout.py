@@ -38,10 +38,22 @@ class Grid:
             round(self.top + (row + 1) * CELL_PITCH),
         )
 
+    def span_box(self, column: int, row: int, width: int, height: int) -> Box:
+        first = self.cell_box(column, row)
+        last = self.cell_box(column + width - 1, row + height - 1)
+        return Box(first.left, first.top, last.right, last.bottom)
+
 
 STASH = Grid("stash", left=216, top=285, columns=10, rows=10)
 INVENTORY = Grid("inventory", left=1692, top=737, columns=10, rows=4)
 GRIDS = (STASH, INVENTORY)
+
+
+def grid_named(name: str) -> Grid:
+    for grid in GRIDS:
+        if grid.name == name:
+            return grid
+    raise ValueError(f"Unknown grid {name!r}; expected one of {[grid.name for grid in GRIDS]}.")
 PAGE_WIDGET = Box(415, 948, 675, 1002)
 PAGE_LABEL = Box(470, 955, 630, 995)
 PERSONAL_TAB = Box(219, 240, 335, 272)

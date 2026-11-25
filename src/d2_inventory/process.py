@@ -1,0 +1,63 @@
+import json
+import time
+from dataclasses import asdict
+from pathlib import Path
+
+import numpy as np
+from PIL import Image
+
+from d2_inventory.layout import grid_named
+from d2_inventory.tooltip import TooltipLine, find_tooltip, read_tooltip
+
+NAME_COLOR_QUALITY = {
+    "gold": "unique",
+    "green": "set",
+    "yellow": "rare",
+    "blue": "magic",
+    "orange": "crafted",
+    "white": "normal",
+    "gray": "normal",
+}
+
+
+# Add tooltip text, name, base, quality and properties to every capture's JSON in a sweep session.
+def process_session(session_dir: Path) -> None:
+    captures = sorted(path for path in session_dir.glob("*.json"))
+    if not captures:
+        raise SystemExit(f"No capture JSON files in {session_dir}; pass a folder under captures/ written by `d2-inventory sweep`.")
+    started = time.monotonic()
+    missing = 0
+    for index, metadata_path in enumerate(captures, start=1):
+        metadata = json.loads(metadata_path.read_text())
+        frame = np.asarray(Image.open(metadata_path.with_suffix(".png")).convert("RGB"))
+        item = metadata["item"]
+        span = grid_named(item["grid"]).span_box(item["column"], item["row"], item["width"], item["height"])
+        box = find_tooltip(frame, (span.left + span.right) // 2)
+        if box is None:
+            missing += 1
+            metadata["tooltip"] = None
+            print(f"[{index}/{len(captures)}] {metadata_path.stem}: no tooltip found")
+        else:
+            lines = read_tooltip(frame, box)
+            crop_name = f"{metadata_path.stem}.tooltip.png"
+            Image.fromarray(frame[box.top : box.bottom + 1, box.left : box.right + 1]).save(session_dir / crop_name)
+            metadata["tooltip"] = {"box": asdict(box), "crop": crop_name, "lines": [asdict(line) for line in lines]}
+            metadata.update(_item_details(lines))
+            print(f"[{index}/{len(captures)}] {metadata_path.stem}: {metadata['quality']} {metadata['name']!r} {metadata['base'] or ''}")
+        metadata_path.write_text(json.dumps(metadata, indent=2))
+    print(f"processed {len(captures)} captures in {time.monotonic() - started:.0f}s, {missing} without a tooltip")
+
+
+# Name and quality come from the first line's colour; unique, set, rare and crafted items put the base on a second line
+# in the same colour, runewords on a gray second line under a gold name.
+def _item_details(lines: list[TooltipLine]) -> dict:
+    if not lines:
+        return {"name": None, "base": None, "quality": None, "properties": []}
+    name = lines[0]
+    quality = NAME_COLOR_QUALITY.get(name.color, "unknown")
+    has_base = len(lines) > 1 and (lines[1].color == name.color or (name.color == "gold" and lines[1].color == "gray"))
+    if has_base and name.color == "gold" and lines[1].color == "gray":
+        quality = "runeword"
+    base = lines[1].text if has_base else None
+    properties = [line.text for line in lines[2 if has_base else 1 :]]
+    return {"name": name.text, "base": base, "quality": quality, "properties": properties}
