@@ -1,0 +1,60 @@
+import argparse
+from datetime import datetime
+from pathlib import Path
+
+from PIL import Image, ImageDraw
+
+from d2_inventory.game_window import GameWindow
+from d2_inventory.hover import TINT_THRESHOLD, hovered_item, reach_at, tint_score
+from d2_inventory.layout import GRIDS, PAGE_LABEL, SCREEN_HEIGHT, SCREEN_WIDTH
+from d2_inventory.page import PageTracker
+from d2_inventory.sweep import sweep
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(prog="d2-inventory")
+    commands = parser.add_subparsers(dest="command", required=True)
+    snap_parser = commands.add_parser("snap", help="save one frame with the grid layout drawn over it")
+    snap_parser.add_argument("output", type=Path, nargs="?", default=Path("snap.png"))
+    sweep_parser = commands.add_parser("sweep", help="capture every item you hover into captures/<session>/")
+    sweep_parser.add_argument("--session", default=f"{datetime.now():%Y%m%d-%H%M%S}", help="session label (default: start time)")
+    args = parser.parse_args()
+
+    window = open_game_window()
+    if args.command == "snap":
+        snap(window, args.output)
+    else:
+        sweep(window, Path("captures") / args.session)
+
+
+def open_game_window() -> GameWindow:
+    window = GameWindow()
+    if (window.width, window.height) != (SCREEN_WIDTH, SCREEN_HEIGHT):
+        raise SystemExit(f"D2R is {window.width}x{window.height}; the layout is measured for {SCREEN_WIDTH}x{SCREEN_HEIGHT}. Set that resolution in D2R's video options.")
+    return window
+
+
+# Save a frame with every cell's tint score and the page label region drawn on, to check the layout against the live game.
+def snap(window: GameWindow, output: Path) -> None:
+    pointer = window.pointer()
+    frame = window.grab()
+    image = Image.fromarray(frame)
+    draw = ImageDraw.Draw(image)
+    for grid in GRIDS:
+        for column in range(grid.columns):
+            for row in range(grid.rows):
+                box = grid.cell_box(column, row)
+                score = tint_score(frame[box.top : box.bottom, box.left : box.right])
+                draw.rectangle((box.left, box.top, box.right - 1, box.bottom - 1), outline="lime" if score >= TINT_THRESHOLD else "red")
+                draw.text((box.left + 3, box.top + 2), f"{score:.2f}", fill="white")
+    draw.rectangle((PAGE_LABEL.left, PAGE_LABEL.top, PAGE_LABEL.right, PAGE_LABEL.bottom), outline="cyan")
+    image.save(output)
+    reach = reach_at(pointer) if pointer is not None else None
+    item = None
+    if reach is not None:
+        box = reach.box
+        item = hovered_item(frame[box.top : box.bottom, box.left : box.right], reach)
+    pages = PageTracker()
+    for _ in range(2):
+        pages.observe(lambda box: frame[box.top : box.bottom, box.left : box.right])
+    print(f"page {pages.page or 'unreadable'}, pointer {pointer}, hovered {item}, saved {output}")
