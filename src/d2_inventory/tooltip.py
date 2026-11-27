@@ -14,7 +14,8 @@ MIN_TOOLTIP_HEIGHT = 30
 LINE_END_TOLERANCE = 3
 OCR_SCALE = 2
 FOOTER_PREFIX = "CTRL"
-NUMBER_TOKEN = re.compile(r"[+\-(]?[\d@O|\]I]+(?:[-/][\d@O|\]I]+)?[%:,)]?")
+NUMBER_TOKEN = re.compile(r"[+\-(]?[\d@O|\]IQo]+(?:[-/~][\d@O|\]IQo]+)?[%:,)]?")
+DIGIT_MISREADS = str.maketrans({"@": "0", "O": "0", "o": "0", "|": "1", "]": "1", "I": "1", "~": "-"})
 
 TEXT_COLORS = {
     "white": (255, 255, 255),
@@ -72,18 +73,21 @@ def read_tooltip(frame: np.ndarray, box: Box) -> list[TooltipLine]:
     return lines
 
 
-# Undo the D2 font's systematic misreads: o drawn as a ringed glyph, + read as *, - as ~, slashed 0 as @, 1 as ] or |.
+# Undo the D2 font's systematic misreads: o drawn as a ringed glyph, + read as * # or ¥, - as ~ or =, 1 as [ ] or | (and
+# sometimes as [1), and 0 as @, O, o or Q, where Q often comes with a stray 0-like mark beside it. A lowercase o only counts
+# as 0 in a signed number, since "To" often reads as "1o".
 def clean_text(raw: str) -> str:
     text = raw.replace("®", "O").replace("©", "O")
-    text = re.sub(r"\[(?=\d)", "1", text).replace("[", "")
+    text = re.sub(r"\[1|\[(?=\d)", "1", text).replace("[", "")
     tokens = []
     for token in text.split():
-        token = re.sub(r"^[*+]+[\]|]$", "+1", token)
-        token = re.sub(r"^[*+]+[\]|](?=1)", "+", token)
-        token = re.sub(r"^[*+]+", "+", token)
-        token = re.sub(r"^~+-?", "-", token)
-        if NUMBER_TOKEN.fullmatch(token) and re.search(r"[\d@]", token):
-            token = token.translate(str.maketrans({"@": "0", "O": "0", "|": "1", "]": "1", "I": "1"}))
+        token = re.sub(r"^[*+#¥]+[\]|]$", "+1", token)
+        token = re.sub(r"^[*+#¥]+[\]|](?=1)", "+", token)
+        token = re.sub(r"^[*+#¥]+", "+", token)
+        token = re.sub(r"^[~=]+-?(?=[\d@|\]]|$)", "-", token)
+        numeric = NUMBER_TOKEN.fullmatch(token) and (re.search(r"[\d@Q]", token) or token[0] in "+-")
+        if numeric and ("o" not in token or token[0] in "+-"):
+            token = re.sub(r"0?Q0?", "0", token.translate(DIGIT_MISREADS))
         else:
             token = token.replace("&", "O").replace("@", "O")
         tokens.append(token.capitalize())

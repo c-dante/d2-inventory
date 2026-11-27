@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>d2-inventory</title>
+<style>
+  :root { color-scheme: dark; --bg: #111; --panel: #1b1b1b; --line: #2c2c2c; --muted: #8a8a8a; }
+  body { margin: 0; font: 14px/1.4 system-ui, sans-serif; background: var(--bg); color: #ddd; }
+  header { position: sticky; top: 0; display: flex; gap: 12px; align-items: center; padding: 10px 16px; background: var(--panel); border-bottom: 1px solid var(--line); z-index: 1; }
+  header h1 { font-size: 16px; margin: 0 12px 0 0; }
+  input, select { background: #222; color: #ddd; border: 1px solid #333; border-radius: 4px; padding: 5px 8px; }
+  input[type=search] { width: 280px; }
+  #count { color: var(--muted); margin-left: auto; }
+  main { display: flex; align-items: flex-start; }
+  table { border-collapse: collapse; flex: 1; }
+  th { position: sticky; top: 47px; background: var(--panel); text-align: left; padding: 6px 10px; cursor: pointer; user-select: none; border-bottom: 1px solid var(--line); white-space: nowrap; }
+  th[data-sort=asc]::after { content: " ▲"; } th[data-sort=desc]::after { content: " ▼"; }
+  td { padding: 6px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  tr:hover td { background: #1d1f24; }
+  .muted { color: var(--muted); }
+  .unique, .runeword { color: #c7b377; } .set { color: #00ff00; } .rare { color: #ffff64; }
+  .magic { color: #6e6eff; } .crafted { color: #ffa800; } .unknown { color: #ff4d4d; }
+  .mods { margin: 0; padding: 0; list-style: none; }
+  .mods li { white-space: nowrap; }
+  .value { color: #6e6eff; font-weight: 600; }
+  .range { color: var(--muted); }
+  .bad { color: #ff4d4d; } .unmatched { color: #ff4d4d; font-style: italic; }
+  .roll { display: inline-block; width: 36px; height: 6px; margin-left: 6px; background: #333; border-radius: 3px; vertical-align: middle; overflow: hidden; }
+  .roll span { display: block; height: 100%; background: #c7b377; }
+  #preview { position: fixed; z-index: 2; pointer-events: none; display: none; }
+  #preview img { display: block; max-width: 480px; max-height: 80vh; border: 1px solid #444; box-shadow: 0 6px 24px #000c; }
+</style>
+</head>
+<body>
+<header>
+  <h1>d2-inventory</h1>
+  <input type="search" id="search" placeholder="Filter name, base or modifier…" autofocus>
+  <select id="quality"><option value="">All qualities</option></select>
+  <select id="day"><option value="">Any scan date</option></select>
+  <label><input type="checkbox" id="suspect"> Only OCR suspects</label>
+  <span id="count"></span>
+</header>
+<main>
+  <table>
+    <thead><tr>
+      <th data-key="scanned">Scanned</th><th data-key="scans">Scans</th><th data-key="page">Page</th><th data-key="position">Cell</th>
+      <th data-key="quality">Quality</th><th data-key="name">Name</th><th data-key="base">Base</th>
+      <th data-key="roll">Roll</th><th>Modifiers</th>
+    </tr></thead>
+    <tbody id="rows"></tbody>
+  </table>
+</main>
+<div id="preview"></div>
+<script>
+const state = { items: [], sortKey: "scanned", sortDir: -1 };
+const formatTime = (iso) => iso.replace("T", " ").slice(0, 16);
+const $ = (id) => document.getElementById(id);
+
+function element(tag, props = {}, children = []) {
+  const node = Object.assign(document.createElement(tag), props);
+  node.append(...children);
+  return node;
+}
+
+// How far each variable value sits in its range, averaged over the item: 0 is the worst roll, 1 the best.
+function rollOf(item) {
+  const rolls = [];
+  for (const mod of item.modifiers || []) {
+    if (!mod.ranges || mod.in_range !== true) continue;
+    mod.ranges.forEach(([low, high], index) => {
+      if (high !== low) rolls.push((Math.abs(mod.values[index]) - Math.abs(low)) / (Math.abs(high) - Math.abs(low)));
+    });
+  }
+  return rolls.length ? rolls.reduce((a, b) => a + b, 0) / rolls.length : null;
+}
+
+function isSuspect(item) {
+  return (item.modifiers || []).some((mod) => mod.modifier === null || mod.in_range === false);
+}
+
+function modifierLine(mod) {
+  if (mod.modifier === null) return element("li", { className: "unmatched", textContent: mod.line, title: "no matching modifier" });
+  let valueIndex = 0;
+  const parts = mod.modifier.split(/(X)/).map((part) => {
+    if (part !== "X") return part;
+    const value = mod.values[valueIndex++];
+    return element("span", { className: "value", textContent: value ?? "?" });
+  });
+  const li = element("li", { className: mod.in_range === false ? "bad" : "", title: `${mod.line}\nfrom ${mod.source} (match ${mod.score})` }, parts);
+  if (mod.ranges && mod.ranges.some(([low, high]) => low !== high)) {
+    li.append(" ", element("span", { className: "range", textContent: mod.ranges.map(([low, high]) => low === high ? low : `${low}–${high}`).join(", ") }));
+  }
+  return li;
+}
+
+function row(item) {
+  const roll = item.roll === null ? "" : element("span", {}, [
+    `${Math.round(item.roll * 100)}%`,
+    element("span", { className: "roll" }, [element("span", { style: `width:${item.roll * 100}%` })]),
+  ]);
+  const tr = element("tr", {}, [
+    element("td", { className: "muted", textContent: formatTime(item.scanned), title: `first scanned ${formatTime(item.first_scanned)}\nsession ${item.session}\nfingerprint ${item.fingerprint}` }),
+    element("td", { className: "muted", textContent: item.scans }),
+    element("td", { textContent: item.page }),
+    element("td", { className: "muted", textContent: item.position }),
+    element("td", { className: item.quality || "", textContent: item.quality || "" }),
+    element("td", { className: item.quality || "", textContent: item.name || "" }),
+    element("td", { textContent: item.base || "" }),
+    element("td", {}, [roll]),
+    element("td", {}, [element("ul", { className: "mods" }, (item.modifiers || []).map(modifierLine))]),
+  ]);
+  tr.addEventListener("mouseenter", () => showPreview(item));
+  tr.addEventListener("mousemove", movePreview);
+  tr.addEventListener("mouseleave", () => { $("preview").style.display = "none"; });
+  return tr;
+}
+
+function showPreview(item) {
+  const preview = $("preview");
+  if (!item.crop) {
+    preview.style.display = "none";
+    return;
+  }
+  preview.replaceChildren(element("img", { src: `/captures/${item.crop}`, alt: item.name || item.id }));
+  preview.style.display = "block";
+}
+
+// Keep the preview beside the pointer, flipping to the other side near the window's right or bottom edge.
+function movePreview(event) {
+  const preview = $("preview");
+  const gap = 16;
+  const { width, height } = preview.getBoundingClientRect();
+  const left = event.clientX + gap + width > innerWidth ? event.clientX - gap - width : event.clientX + gap;
+  const top = Math.min(event.clientY + gap, innerHeight - height - gap);
+  preview.style.left = `${Math.max(gap, left)}px`;
+  preview.style.top = `${Math.max(gap, top)}px`;
+}
+
+function render() {
+  const search = $("search").value.trim().toLowerCase();
+  const quality = $("quality").value;
+  const day = $("day").value;
+  const suspectOnly = $("suspect").checked;
+  const visible = state.items.filter((item) =>
+    (!quality || item.quality === quality) &&
+    (!day || item.scanned.startsWith(day)) &&
+    (!suspectOnly || isSuspect(item)) &&
+    (!search || item.searchText.includes(search)));
+  const { sortKey, sortDir } = state;
+  visible.sort((a, b) => {
+    const left = a[sortKey] ?? "", right = b[sortKey] ?? "";
+    return (typeof left === "number" && typeof right === "number" ? left - right : String(left).localeCompare(String(right), undefined, { numeric: true })) * sortDir;
+  });
+  $("rows").replaceChildren(...visible.map(row));
+  $("count").textContent = `${visible.length} of ${state.items.length} items`;
+  document.querySelectorAll("th[data-key]").forEach((th) => {
+    th.dataset.sort = th.dataset.key === sortKey ? (sortDir > 0 ? "asc" : "desc") : "";
+  });
+}
+
+function fillOptions(select, values) {
+  select.append(...[...new Set(values)].filter(Boolean).sort().map((value) => element("option", { value, textContent: value })));
+}
+
+async function load() {
+  const items = await (await fetch("/api/items")).json();
+  state.items = items.map((item) => ({
+    ...item,
+    position: item.item ? `${item.item.grid} ${item.item.column},${item.item.row}` : "",
+    roll: rollOf(item),
+    searchText: [item.name, item.base, ...(item.modifiers || []).map((mod) => mod.modifier || mod.line)].join(" ").toLowerCase(),
+  }));
+  fillOptions($("quality"), state.items.map((item) => item.quality));
+  fillOptions($("day"), state.items.map((item) => item.scanned.slice(0, 10)));
+  render();
+}
+
+document.querySelectorAll("th[data-key]").forEach((th) => th.addEventListener("click", () => {
+  state.sortDir = state.sortKey === th.dataset.key ? -state.sortDir : 1;
+  state.sortKey = th.dataset.key;
+  render();
+}));
+["search", "quality", "day", "suspect"].forEach((id) => $(id).addEventListener("input", render));
+load();
+</script>
+</body>
+</html>

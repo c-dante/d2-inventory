@@ -6,9 +6,14 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
+from d2_inventory.gamedata import game_data
 from d2_inventory.layout import grid_named
+from d2_inventory.modifiers import item_pools, match_line
+from d2_inventory.names import identify
 from d2_inventory.tooltip import TooltipLine, find_tooltip, read_tooltip
 
+MODIFIER_COLOR = "blue"
+RUNE_QUOTES = ("'", '"')
 NAME_COLOR_QUALITY = {
     "gold": "unique",
     "green": "set",
@@ -56,8 +61,21 @@ def _item_details(lines: list[TooltipLine]) -> dict:
     name = lines[0]
     quality = NAME_COLOR_QUALITY.get(name.color, "unknown")
     has_base = len(lines) > 1 and (lines[1].color == name.color or (name.color == "gold" and lines[1].color == "gray"))
-    if has_base and name.color == "gold" and lines[1].color == "gray":
+    runes = has_base and lines[1].raw.lstrip().startswith(RUNE_QUOTES)
+    if has_base and name.color == "gold" and (lines[1].color == "gray" or runes):
         quality = "runeword"
-    base = lines[1].text if has_base else None
-    properties = [line.text for line in lines[2 if has_base else 1 :]]
-    return {"name": name.text, "base": base, "quality": quality, "properties": properties}
+    base = lines[1].text if has_base and not runes else None
+    property_lines = lines[2 if has_base else 1 :]
+    data = game_data()
+    identity = identify(data, quality, name.text, base)
+    pools = item_pools(data, identity.recipes)
+    return {
+        "name": identity.name,
+        "base": identity.base,
+        "ocr_name": name.text,
+        "ocr_base": base,
+        "quality": quality,
+        "properties": [line.text for line in property_lines],
+        "recipes": sorted({recipe.name for recipe in identity.recipes}),
+        "modifiers": [match_line(line.text, pools) for line in property_lines if line.color == MODIFIER_COLOR],
+    }
