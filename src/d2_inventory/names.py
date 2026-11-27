@@ -18,11 +18,13 @@ class Identity:
     name: str | None
     base: str | None
     recipes: list[Recipe] = field(default_factory=list)
+    crafted: list[Recipe] = field(default_factory=list)
 
 
 # Map OCR'd name and base lines onto the game's tables. Uniques, sets and runewords are one table name (looked up in each
 # other's tables too, since a misread colour picks the wrong one); magic names are prefix + base + suffix; rare and crafted
-# names are two words from the rare name tables. Parts that match nothing keep their OCR'd text.
+# names are two words from the rare name tables, and crafted items also carry the recipes their base could have been
+# crafted by. Parts that match nothing keep their OCR'd text.
 def identify(data: GameData, quality: str | None, name: str | None, base: str | None) -> Identity:
     canonical_base = _best(_index(data, "base"), base, MIN_PART_SCORE)
     base = canonical_base[0] if canonical_base else base
@@ -38,7 +40,8 @@ def identify(data: GameData, quality: str | None, name: str | None, base: str | 
     if quality == "magic":
         return _magic(data, name.split()) or Identity(name, base)
     if quality in RARE_QUALITIES:
-        return Identity(_rare(data, name.split(), base) or name, base)
+        crafted = data.crafted_recipes(base) if quality == "crafted" else []
+        return Identity(_rare(data, name.split(), base) or name, base, crafted=crafted)
     return Identity(name, base)
 
 

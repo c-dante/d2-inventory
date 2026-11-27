@@ -14,7 +14,7 @@ import PyCASC
 
 EXCEL = [
     "UniqueItems", "SetItems", "Sets", "Runes", "MagicPrefix", "MagicSuffix", "automagic", "Properties",
-    "ItemStatCost", "armor", "weapons", "misc", "ItemTypes", "gems", "qualityitems", "skills", "skilldesc", "charstats", "RarePrefix", "RareSuffix",
+    "ItemStatCost", "armor", "weapons", "misc", "ItemTypes", "gems", "qualityitems", "skills", "skilldesc", "charstats", "RarePrefix", "RareSuffix", "cubemain",
 ]
 STRINGS = ["item-gems", "item-modifiers", "item-nameaffixes", "item-names", "item-runes", "skills"]
 

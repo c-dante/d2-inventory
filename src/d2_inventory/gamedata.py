@@ -16,6 +16,10 @@ RARE_ITYPES = 7
 RARE_ETYPES = 4
 AFFIX_PROPERTIES = 3
 PROPERTY_STATS = 7
+BASE_FAMILY_COLUMNS = ("code", "normcode", "ubercode", "ultracode")
+CRAFTED_OUTPUT = ",crf"
+CUBE_MODS = 5
+CUBE_RESULT = "->"
 
 
 @dataclass(frozen=True)
@@ -92,12 +96,35 @@ class GameData:
             for row in self._table(table)
             if row["namestr"]
         }
+        self.base_families = {
+            self.string(row["namestr"]): frozenset(row[column] for column in BASE_FAMILY_COLUMNS if row.get(column))
+            for table in BASE_TABLES
+            for row in self._table(table)
+            if row["namestr"]
+        }
         self.base_names = sorted(self.base_types)
         self.rare_prefixes = self._rare_names("rareprefix")
         self.rare_suffixes = self._rare_names("raresuffix")
+        self.crafted = self._crafted()
 
     def string(self, key: str) -> str:
         return self.strings.get(key, key)
+
+    # The crafting recipes a base could have gone into, matched on its item type or its normal/exceptional/elite codes.
+    def crafted_recipes(self, base: str | None) -> list[Recipe]:
+        codes = self.base_types.get(base or "", frozenset()) | self.base_families.get(base or "", frozenset())
+        return [recipe for code, recipe in self.crafted if code in codes]
+
+    # Cube recipes that make crafted items, keyed by the item type or base code of the magic item they take.
+    def _crafted(self) -> list[tuple[str, Recipe]]:
+        crafted = []
+        for row in self._table("cubemain"):
+            if row["enabled"] != "1" or CRAFTED_OUTPUT not in row["output"]:
+                continue
+            (recipe,) = self._recipes("crafted", [row], "description", "mod {}", "mod {} param", "mod {} min", "mod {} max", CUBE_MODS)[row["description"]]
+            name = row["description"].split(CUBE_RESULT)[-1].strip()
+            crafted.append((row["input 1"].strip('"').split(",")[0], Recipe(recipe.kind, name, recipe.properties)))
+        return crafted
 
     # A runeword as it rolls in each kind of base: its own properties summed with its runes' weapon, helm or shield bonuses.
     def runeword_variants(self, runeword: Recipe) -> list[Recipe]:

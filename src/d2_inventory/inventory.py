@@ -4,6 +4,7 @@ from collections import Counter
 from datetime import datetime
 from pathlib import Path
 
+from d2_inventory.corrections import apply_corrections, load_corrections, tooltip_key
 from d2_inventory.modifiers import skeleton
 
 ITEM_FIELDS = ("page", "item", "name", "base", "quality", "recipes", "modifiers")
@@ -40,6 +41,7 @@ def fingerprint(capture: dict) -> str:
 
 # Processed captures grouped by session, each stamped with when its frame was captured.
 def _scans(captures_dir: Path) -> list[list[dict]]:
+    corrections = load_corrections(captures_dir)
     sessions = []
     for session_dir in sorted(path for path in captures_dir.iterdir() if path.is_dir()):
         items = []
@@ -48,6 +50,8 @@ def _scans(captures_dir: Path) -> list[list[dict]]:
             frame = path.with_suffix(".png")
             if "quality" not in capture or not frame.exists():
                 continue
+            key = tooltip_key(capture)
+            capture = apply_corrections(capture, corrections.get(key, {}))
             tooltip = capture.get("tooltip") or {}
             items.append({
                 "session": session_dir.name,
@@ -55,6 +59,7 @@ def _scans(captures_dir: Path) -> list[list[dict]]:
                 "crop": f"{session_dir.name}/{tooltip['crop']}" if tooltip.get("crop") else None,
                 "scanned": datetime.fromtimestamp(frame.stat().st_mtime).isoformat(timespec="seconds"),
                 "fingerprint": fingerprint(capture),
+                "tooltip_key": key,
             } | {field: capture.get(field) for field in ITEM_FIELDS})
         if items:
             sessions.append(items)

@@ -10,7 +10,7 @@ from d2_inventory.layout import GRIDS, PAGE_LABEL, SCREEN_HEIGHT, SCREEN_WIDTH
 from d2_inventory.page import PageTracker
 from d2_inventory.process import process_session
 from d2_inventory.sweep import sweep
-from d2_inventory.web import serve
+from d2_inventory.web import serve, serve_with_reload
 
 
 def main() -> None:
@@ -22,16 +22,18 @@ def main() -> None:
     sweep_parser.add_argument("--session", default=f"{datetime.now():%Y%m%d-%H%M%S}", help="session label (default: start time)")
     process_parser = commands.add_parser("process", help="OCR the tooltips of a sweep session into its capture JSON")
     process_parser.add_argument("session_dir", type=Path, help="e.g. captures/20261124-190630")
+    process_parser.add_argument("--rematch", action="store_true", help="re-clean and re-match the stored OCR text without running Tesseract")
     serve_parser = commands.add_parser("serve", help="browse processed captures in a table at http://127.0.0.1:<port>/")
     serve_parser.add_argument("captures_dir", type=Path, nargs="?", default=Path("captures"))
     serve_parser.add_argument("--port", type=int, default=8000)
+    serve_parser.add_argument("--no-reload", dest="reload", action="store_false", help="don't restart the server when the source changes")
     args = parser.parse_args()
 
     if args.command == "process":
-        process_session(args.session_dir)
+        process_session(args.session_dir, args.rematch)
         return
     if args.command == "serve":
-        serve(args.captures_dir, args.port)
+        (serve_with_reload if args.reload else serve)(args.captures_dir, args.port)
         return
     window = open_game_window()
     if args.command == "snap":

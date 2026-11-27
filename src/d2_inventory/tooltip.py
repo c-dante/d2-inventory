@@ -75,10 +75,11 @@ def read_tooltip(frame: np.ndarray, box: Box) -> list[TooltipLine]:
 
 # Undo the D2 font's systematic misreads: o drawn as a ringed glyph, + read as * # or ¥, - as ~ or =, 1 as [ ] or | (and
 # sometimes as [1), and 0 as @, O, o or Q, where Q often comes with a stray 0-like mark beside it. A lowercase o only counts
-# as 0 in a signed number, since "To" often reads as "1o".
+# as 0 in a signed number, since "To" often reads as "1o". A stray apostrophe between digits is dropped.
 def clean_text(raw: str) -> str:
     text = raw.replace("®", "O").replace("©", "O")
     text = re.sub(r"\[1|\[(?=\d)", "1", text).replace("[", "")
+    text = re.sub(r"(?<=[\d@|\]])[’'`](?=[\d@|\]])", "", text)
     tokens = []
     for token in text.split():
         token = re.sub(r"^[*+#¥]+[\]|]$", "+1", token)

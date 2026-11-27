@@ -6,14 +6,42 @@
 <style>
   :root { color-scheme: dark; --bg: #111; --panel: #1b1b1b; --line: #2c2c2c; --muted: #8a8a8a; }
   body { margin: 0; font: 14px/1.4 system-ui, sans-serif; background: var(--bg); color: #ddd; }
-  header { position: sticky; top: 0; display: flex; gap: 12px; align-items: center; padding: 10px 16px; background: var(--panel); border-bottom: 1px solid var(--line); z-index: 1; }
+  header { position: sticky; top: 0; padding: 10px 16px; background: var(--panel); border-bottom: 1px solid var(--line); z-index: 1; }
+  .bar { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+  .bar + .bar { margin-top: 8px; }
   header h1 { font-size: 16px; margin: 0 12px 0 0; }
+  .multi-select { position: relative; }
+  #quality-button { background: #222; color: #ddd; border: 1px solid #333; border-radius: 4px; padding: 5px 8px; font: inherit; cursor: pointer; }
+  #quality-menu { position: absolute; top: calc(100% + 4px); left: 0; min-width: 180px; padding: 4px 0; background: #1f1f1f; border: 1px solid #333; border-radius: 4px; box-shadow: 0 6px 24px #000c; display: none; z-index: 3; }
+  #quality-menu.open { display: block; }
+  #quality-menu label { display: flex; gap: 8px; align-items: center; padding: 4px 10px; cursor: pointer; }
+  #quality-menu label:hover { background: #2a2d35; }
+  #quality-menu .facet-count { margin-left: auto; }
+  #quality-menu .clear { display: block; width: 100%; margin-top: 4px; padding: 4px 10px; border: 0; border-top: 1px solid #333; background: none; color: var(--muted); font: inherit; text-align: left; cursor: pointer; }
+  .facet-picker { position: relative; }
+  #facet-search { width: 280px; }
+  #facet-menu { position: absolute; top: calc(100% + 4px); left: 0; width: 420px; max-height: 60vh; overflow-y: auto; background: #1f1f1f; border: 1px solid #333; border-radius: 4px; box-shadow: 0 6px 24px #000c; display: none; z-index: 3; }
+  #facet-menu.open { display: block; }
+  #facet-menu h4 { margin: 0; padding: 6px 10px 2px; font-size: 11px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
+  #facet-menu button { display: flex; width: 100%; gap: 8px; justify-content: space-between; padding: 4px 10px; background: none; border: 0; color: #ddd; text-align: left; font: inherit; cursor: pointer; }
+  #facet-menu button:hover, #facet-menu button.active { background: #2a2d35; }
+  #facet-menu .empty { padding: 8px 10px; color: var(--muted); }
+  .facet-count { color: var(--muted); font-variant-numeric: tabular-nums; }
+  #chips { display: flex; gap: 6px; flex-wrap: wrap; }
+  .chip { display: inline-flex; align-items: center; border: 1px solid #444; border-radius: 14px; background: #222; overflow: hidden; }
+  .chip button { background: none; border: 0; color: inherit; font: inherit; padding: 3px 8px; cursor: pointer; }
+  .chip button + button { border-left: 1px solid #333; }
+  .chip.include { border-color: #3d8b40; background: #1c2a1d; }
+  .chip.exclude { border-color: #8b3d3d; background: #2a1c1c; }
+  .chip.exclude .chip-label { text-decoration: line-through; }
+  .chip.off { opacity: .45; }
+  .chip-mode { font-weight: 700; width: 1.2em; display: inline-block; }
   input, select { background: #222; color: #ddd; border: 1px solid #333; border-radius: 4px; padding: 5px 8px; }
   input[type=search] { width: 280px; }
   #count { color: var(--muted); margin-left: auto; }
   main { display: flex; align-items: flex-start; }
   table { border-collapse: collapse; flex: 1; }
-  th { position: sticky; top: 47px; background: var(--panel); text-align: left; padding: 6px 10px; cursor: pointer; user-select: none; border-bottom: 1px solid var(--line); white-space: nowrap; }
+  th { position: sticky; top: var(--header-height, 47px); background: var(--panel); text-align: left; padding: 6px 10px; cursor: pointer; user-select: none; border-bottom: 1px solid var(--line); white-space: nowrap; }
   th[data-sort=asc]::after { content: " ▲"; } th[data-sort=desc]::after { content: " ▼"; }
   td { padding: 6px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
   tr:hover td { background: #1d1f24; }
@@ -21,7 +49,14 @@
   .unique, .runeword { color: #c7b377; } .set { color: #00ff00; } .rare { color: #ffff64; }
   .magic { color: #6e6eff; } .crafted { color: #ffa800; } .unknown { color: #ff4d4d; }
   .mods { margin: 0; padding: 0; list-style: none; }
-  .mods li { white-space: nowrap; }
+  .mods li { white-space: nowrap; cursor: text; }
+  .mods li:hover { outline: 1px dotted #666; }
+  .mods li.fixed::after { content: " ✎"; color: #8fd18f; }
+  .mods li.repaired::after { content: " ≈"; color: #e0c060; }
+  .mods li.verified::after { content: " ✓"; color: #8fd18f; }
+  .mods button.confirm { padding: 0 4px; font: inherit; line-height: 1.2; background: none; color: #8fd18f; border: 1px solid #555; border-radius: 3px; cursor: pointer; visibility: hidden; }
+  .mods li:hover button.confirm { visibility: visible; }
+  .mods input.fix { width: 32em; font: inherit; background: #111; color: inherit; border: 1px solid #8fd18f; }
   .value { color: #6e6eff; font-weight: 600; }
   .range { color: var(--muted); }
   .bad { color: #ff4d4d; } .unmatched { color: #ff4d4d; font-style: italic; }
@@ -33,12 +68,24 @@
 </head>
 <body>
 <header>
-  <h1>d2-inventory</h1>
-  <input type="search" id="search" placeholder="Filter name, base or modifier…" autofocus>
-  <select id="quality"><option value="">All qualities</option></select>
-  <select id="day"><option value="">Any scan date</option></select>
-  <label><input type="checkbox" id="suspect"> Only OCR suspects</label>
-  <span id="count"></span>
+  <div class="bar">
+    <h1>d2-inventory</h1>
+    <input type="search" id="search" placeholder="Filter name, base or modifier…" autofocus>
+    <div class="multi-select">
+      <button id="quality-button" type="button">All qualities ▾</button>
+      <div id="quality-menu"></div>
+    </div>
+    <select id="day"><option value="">Any scan date</option></select>
+    <label><input type="checkbox" id="suspect"> Only OCR suspects</label>
+    <span id="count"></span>
+  </div>
+  <div class="bar">
+    <div class="facet-picker">
+      <input type="search" id="facet-search" placeholder="Add modifier filter…" autocomplete="off">
+      <div id="facet-menu"></div>
+    </div>
+    <div id="chips"></div>
+  </div>
 </header>
 <main>
   <table>
@@ -52,7 +99,26 @@
 </main>
 <div id="preview"></div>
 <script>
-const state = { items: [], sortKey: "scanned", sortDir: -1 };
+const state = { items: [], sortKey: "scanned", sortDir: -1, facets: new Map(), chips: [], menuIndex: 0, qualities: new Set() };
+const QUALITY_ORDER = ["unique", "set", "runeword", "rare", "crafted", "magic", "normal", "unknown"];
+const CATEGORIES = [
+  ["Sundered", /immunity is sundered/i],
+  ["Skills", /skill|aura|charges|chance to cast|only\)/i],
+  ["Magic find & gold", /magic items|gold|experience|vendor/i],
+  ["Speed", /faster|attack speed|run\/walk/i],
+  ["Resistances", /resist|absorb/i],
+  ["Defense", /defense|damage reduced|damage received|block/i],
+  ["Attributes", /strength|dexterity|vitality|energy|attributes/i],
+  ["Damage", /damage|attack rating|deadly|crushing|wounds|stolen|pierc|slows|freezes|blinds|monster heal/i],
+  ["Life & mana", /life|mana|stamina|replenish|regenerate|heal/i],
+  ["Item", /socketed|ethereal|indestructible|durability|repairs|requirements/i],
+];
+const OTHER_CATEGORY = "Other";
+const CHIP_MODES = ["include", "exclude", "off"];
+const CHIP_MODE_ICONS = { include: "✓", exclude: "✕", off: "○" };
+const SORT_CYCLE = [null, "desc", "asc"];
+const SORT_ICONS = { null: "⇅", desc: "▼", asc: "▲" };
+const RANGE_TEMPLATE = /X-X|X to X/;
 const formatTime = (iso) => iso.replace("T", " ").slice(0, 16);
 const $ = (id) => document.getElementById(id);
 
@@ -74,19 +140,74 @@ function rollOf(item) {
   return rolls.length ? rolls.reduce((a, b) => a + b, 0) / rolls.length : null;
 }
 
-function isSuspect(item) {
-  return (item.modifiers || []).some((mod) => mod.modifier === null || mod.in_range === false);
+function isFlagged(mod) {
+  return !mod.verified && (mod.modifier === null || mod.in_range === false);
 }
 
-function modifierLine(mod) {
-  if (mod.modifier === null) return element("li", { className: "unmatched", textContent: mod.line, title: "no matching modifier" });
+function isSuspect(item) {
+  return (item.modifiers || []).some(isFlagged);
+}
+
+function modifierLine(item, mod) {
+  const li = mod.modifier === null
+    ? element("li", { textContent: mod.line, title: "no matching modifier" })
+    : matchedLine(mod);
+  if (isFlagged(mod)) li.classList.add(mod.modifier === null ? "unmatched" : "bad");
+  if (mod.ocr_line) {
+    li.classList.add("fixed");
+    li.title = `corrected by hand from OCR: ${mod.ocr_line}\n${li.title}`;
+  } else if (mod.verified) {
+    li.classList.add("verified");
+    li.title = `confirmed correct by hand${mod.in_range === false ? ", outside the known range" : ""}\n${li.title}`;
+  } else if (mod.ocr_values) {
+    li.classList.add("repaired");
+    li.title = `OCR read ${mod.ocr_values.join(", ")}; repaired to fit the range\n${li.title}`;
+  }
+  if (isFlagged(mod) || mod.ocr_values) {
+    const confirm = element("button", { className: "confirm", type: "button", textContent: "✓", title: "this line is right as shown" });
+    confirm.addEventListener("click", (event) => {
+      event.stopPropagation();
+      saveCorrection(item.tooltip_key, mod.raw, mod.line);
+    });
+    li.append(" ", confirm);
+  }
+  li.addEventListener("click", () => editLine(li, item, mod));
+  return li;
+}
+
+function editLine(li, item, mod) {
+  const input = element("input", { className: "fix", value: mod.line, title: `OCR read: ${mod.raw}\nEnter saves, Escape cancels, empty restores the OCR text` });
+  let done = false;
+  const finish = (save) => {
+    if (done) return;
+    done = true;
+    if (save) saveCorrection(item.tooltip_key, mod.raw, input.value); else render();
+  };
+  input.addEventListener("keydown", (event) => {
+    if (event.key === "Enter") finish(true);
+    if (event.key === "Escape") finish(false);
+  });
+  input.addEventListener("blur", () => finish(false));
+  input.addEventListener("click", (event) => event.stopPropagation());
+  li.replaceChildren(input);
+  input.focus();
+  input.select();
+}
+
+async function saveCorrection(item, raw, text) {
+  const response = await fetch("/api/corrections", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ item, raw, text }) });
+  if (!response.ok) alert(`correction not saved: ${response.status} ${response.statusText}`);
+  await load();
+}
+
+function matchedLine(mod) {
   let valueIndex = 0;
   const parts = mod.modifier.split(/(X)/).map((part) => {
     if (part !== "X") return part;
     const value = mod.values[valueIndex++];
     return element("span", { className: "value", textContent: value ?? "?" });
   });
-  const li = element("li", { className: mod.in_range === false ? "bad" : "", title: `${mod.line}\nfrom ${mod.source} (match ${mod.score})` }, parts);
+  const li = element("li", { title: `${mod.line}\nfrom ${mod.source} (match ${mod.score})` }, parts);
   if (mod.ranges && mod.ranges.some(([low, high]) => low !== high)) {
     li.append(" ", element("span", { className: "range", textContent: mod.ranges.map(([low, high]) => low === high ? low : `${low}–${high}`).join(", ") }));
   }
@@ -107,10 +228,13 @@ function row(item) {
     element("td", { className: item.quality || "", textContent: item.name || "" }),
     element("td", { textContent: item.base || "" }),
     element("td", {}, [roll]),
-    element("td", {}, [element("ul", { className: "mods" }, (item.modifiers || []).map(modifierLine))]),
+    element("td", {}, [element("ul", { className: "mods" }, (item.modifiers || []).map((mod) => modifierLine(item, mod)))]),
   ]);
   tr.addEventListener("mouseenter", () => showPreview(item));
-  tr.addEventListener("mousemove", movePreview);
+  tr.addEventListener("mousemove", (event) => {
+    if ($("preview").style.display === "none") showPreview(item);
+    movePreview(event);
+  });
   tr.addEventListener("mouseleave", () => { $("preview").style.display = "none"; });
   return tr;
 }
@@ -136,30 +260,202 @@ function movePreview(event) {
   preview.style.top = `${Math.max(gap, top)}px`;
 }
 
+// Every matched modifier wording with how many items carry it, across the whole inventory.
+function buildFacets(items) {
+  const facets = new Map();
+  for (const item of items) {
+    for (const modifier of item.modifierSet) {
+      const facet = facets.get(modifier) || { modifier, count: 0, numeric: modifier.includes("X"), category: categoryOf(modifier) };
+      facet.count += 1;
+      facets.set(modifier, facet);
+    }
+  }
+  return facets;
+}
+
+function categoryOf(modifier) {
+  return (CATEGORIES.find(([, pattern]) => pattern.test(modifier)) || [OTHER_CATEGORY])[0];
+}
+
+// The number a chip sorts by: the top of a damage range like "Adds X-X", otherwise the modifier's first number.
+function sortValue(item, modifier) {
+  const mod = (item.modifiers || []).find((candidate) => candidate.modifier === modifier);
+  if (!mod || !mod.values.length) return null;
+  return RANGE_TEMPLATE.test(modifier) ? Math.max(...mod.values) : mod.values[0];
+}
+
+function compareItems(a, b) {
+  for (const chip of state.chips) {
+    if (chip.mode === "off" || !chip.sort) continue;
+    const left = sortValue(a, chip.modifier), right = sortValue(b, chip.modifier);
+    if (left === right) continue;
+    if (left === null) return 1;
+    if (right === null) return -1;
+    return (left - right) * (chip.sort === "asc" ? 1 : -1);
+  }
+  const { sortKey, sortDir } = state;
+  const left = a[sortKey] ?? "", right = b[sortKey] ?? "";
+  return (typeof left === "number" && typeof right === "number" ? left - right : String(left).localeCompare(String(right), undefined, { numeric: true })) * sortDir;
+}
+
+function matchesChips(item) {
+  return state.chips.every((chip) => chip.mode === "off" || item.modifierSet.has(chip.modifier) === (chip.mode === "include"));
+}
+
 function render() {
   const search = $("search").value.trim().toLowerCase();
-  const quality = $("quality").value;
   const day = $("day").value;
   const suspectOnly = $("suspect").checked;
   const visible = state.items.filter((item) =>
-    (!quality || item.quality === quality) &&
+    (!state.qualities.size || state.qualities.has(item.quality)) &&
     (!day || item.scanned.startsWith(day)) &&
     (!suspectOnly || isSuspect(item)) &&
-    (!search || item.searchText.includes(search)));
-  const { sortKey, sortDir } = state;
-  visible.sort((a, b) => {
-    const left = a[sortKey] ?? "", right = b[sortKey] ?? "";
-    return (typeof left === "number" && typeof right === "number" ? left - right : String(left).localeCompare(String(right), undefined, { numeric: true })) * sortDir;
-  });
+    (!search || item.searchText.includes(search)) &&
+    matchesChips(item));
+  visible.sort(compareItems);
   $("rows").replaceChildren(...visible.map(row));
+  $("preview").style.display = "none";
   $("count").textContent = `${visible.length} of ${state.items.length} items`;
   document.querySelectorAll("th[data-key]").forEach((th) => {
-    th.dataset.sort = th.dataset.key === sortKey ? (sortDir > 0 ? "asc" : "desc") : "";
+    th.dataset.sort = th.dataset.key === state.sortKey ? (state.sortDir > 0 ? "asc" : "desc") : "";
+  });
+  renderChips();
+}
+
+function renderChips() {
+  $("chips").replaceChildren(...state.chips.map((chip) => {
+    const facet = state.facets.get(chip.modifier);
+    const main = element("button", { title: `${chip.mode}: click to cycle include, exclude, off` }, [
+      element("span", { className: "chip-mode", textContent: CHIP_MODE_ICONS[chip.mode] }),
+      element("span", { className: "chip-label", textContent: chip.modifier }), " ",
+      element("span", { className: "facet-count", textContent: facet ? facet.count : 0 }),
+    ]);
+    main.addEventListener("click", () => {
+      chip.mode = CHIP_MODES[(CHIP_MODES.indexOf(chip.mode) + 1) % CHIP_MODES.length];
+      render();
+    });
+    const buttons = [main];
+    if (facet && facet.numeric) {
+      const sort = element("button", { textContent: SORT_ICONS[chip.sort], title: `sort: ${chip.sort || "unsorted"}` + (RANGE_TEMPLATE.test(chip.modifier) ? " (by the top of the range)" : "") });
+      sort.addEventListener("click", () => {
+        chip.sort = SORT_CYCLE[(SORT_CYCLE.indexOf(chip.sort) + 1) % SORT_CYCLE.length];
+        render();
+      });
+      buttons.push(sort);
+    }
+    const remove = element("button", { textContent: "×", title: "remove filter" });
+    remove.addEventListener("click", () => {
+      state.chips = state.chips.filter((other) => other !== chip);
+      render();
+      renderMenu();
+    });
+    buttons.push(remove);
+    return element("span", { className: `chip ${chip.mode}` }, buttons);
+  }));
+  document.documentElement.style.setProperty("--header-height", `${document.querySelector("header").offsetHeight}px`);
+}
+
+// Facets not yet chosen whose wording contains the typed text, grouped by category and most common first.
+function menuFacets() {
+  const query = $("facet-search").value.trim().toLowerCase();
+  const chosen = new Set(state.chips.map((chip) => chip.modifier));
+  const order = [...CATEGORIES.map(([name]) => name), OTHER_CATEGORY];
+  return [...state.facets.values()]
+    .filter((facet) => !chosen.has(facet.modifier) && facet.modifier.toLowerCase().includes(query))
+    .sort((a, b) => order.indexOf(a.category) - order.indexOf(b.category) || b.count - a.count || a.modifier.localeCompare(b.modifier));
+}
+
+function renderMenu() {
+  const menu = $("facet-menu");
+  const facets = menuFacets();
+  state.menuIndex = Math.min(state.menuIndex, Math.max(facets.length - 1, 0));
+  const children = [];
+  let category = null;
+  facets.forEach((facet, index) => {
+    if (facet.category !== category) {
+      category = facet.category;
+      children.push(element("h4", { textContent: category }));
+    }
+    const option = element("button", { className: index === state.menuIndex ? "active" : "" }, [
+      element("span", { textContent: facet.modifier }),
+      element("span", { className: "facet-count", textContent: facet.count }),
+    ]);
+    option.addEventListener("mousedown", (event) => {
+      event.preventDefault();
+      addChip(facet.modifier);
+    });
+    children.push(option);
+  });
+  menu.replaceChildren(...(children.length ? children : [element("div", { className: "empty", textContent: "no matching modifiers" })]));
+  menu.querySelector("button.active")?.scrollIntoView({ block: "nearest" });
+}
+
+function addChip(modifier) {
+  state.chips.push({ modifier, mode: "include", sort: null });
+  $("facet-search").value = "";
+  state.menuIndex = 0;
+  render();
+  renderMenu();
+}
+
+// A checkbox per quality with its count over the whole inventory; none checked means every quality.
+function setupQualityPicker() {
+  $("quality-button").addEventListener("click", () => $("quality-menu").classList.toggle("open"));
+  document.addEventListener("click", (event) => {
+    if (!event.target.closest(".multi-select")) $("quality-menu").classList.remove("open");
+  });
+}
+
+function renderQualityMenu() {
+  const button = $("quality-button");
+  const menu = $("quality-menu");
+  const counts = new Map();
+  for (const item of state.items) counts.set(item.quality, (counts.get(item.quality) || 0) + 1);
+  const qualities = [...counts.keys()].filter(Boolean).sort((a, b) => QUALITY_ORDER.indexOf(a) - QUALITY_ORDER.indexOf(b));
+  const update = () => {
+    const chosen = qualities.filter((quality) => state.qualities.has(quality));
+    button.textContent = `${chosen.length ? chosen.join(", ") : "All qualities"} ▾`;
+    menu.querySelectorAll("input").forEach((box) => { box.checked = state.qualities.has(box.value); });
+    render();
+  };
+  const options = qualities.map((quality) => {
+    const box = element("input", { type: "checkbox", value: quality });
+    box.addEventListener("change", () => {
+      if (box.checked) state.qualities.add(quality); else state.qualities.delete(quality);
+      update();
+    });
+    return element("label", {}, [box, element("span", { className: quality, textContent: quality }), element("span", { className: "facet-count", textContent: counts.get(quality) })]);
+  });
+  const clear = element("button", { className: "clear", type: "button", textContent: "Clear" });
+  clear.addEventListener("click", () => { state.qualities.clear(); update(); });
+  menu.replaceChildren(...options, clear);
+  update();
+}
+
+function setupFacetPicker() {
+  const input = $("facet-search");
+  const menu = $("facet-menu");
+  input.addEventListener("focus", () => { menu.classList.add("open"); renderMenu(); });
+  input.addEventListener("blur", () => menu.classList.remove("open"));
+  input.addEventListener("input", () => { state.menuIndex = 0; renderMenu(); });
+  input.addEventListener("keydown", (event) => {
+    const facets = menuFacets();
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      event.preventDefault();
+      state.menuIndex = Math.max(0, Math.min(facets.length - 1, state.menuIndex + (event.key === "ArrowDown" ? 1 : -1)));
+      renderMenu();
+    } else if (event.key === "Enter" && facets[state.menuIndex]) {
+      addChip(facets[state.menuIndex].modifier);
+    } else if (event.key === "Escape") {
+      input.blur();
+    }
   });
 }
 
 function fillOptions(select, values) {
-  select.append(...[...new Set(values)].filter(Boolean).sort().map((value) => element("option", { value, textContent: value })));
+  const chosen = select.value;
+  select.replaceChildren(select.options[0], ...[...new Set(values)].filter(Boolean).sort().map((value) => element("option", { value, textContent: value })));
+  select.value = chosen;
 }
 
 async function load() {
@@ -169,10 +465,11 @@ async function load() {
     position: item.item ? `${item.item.grid} ${item.item.column},${item.item.row}` : "",
     roll: rollOf(item),
     searchText: [item.name, item.base, ...(item.modifiers || []).map((mod) => mod.modifier || mod.line)].join(" ").toLowerCase(),
+    modifierSet: new Set((item.modifiers || []).map((mod) => mod.modifier).filter(Boolean)),
   }));
-  fillOptions($("quality"), state.items.map((item) => item.quality));
+  state.facets = buildFacets(state.items);
   fillOptions($("day"), state.items.map((item) => item.scanned.slice(0, 10)));
-  render();
+  renderQualityMenu();
 }
 
 document.querySelectorAll("th[data-key]").forEach((th) => th.addEventListener("click", () => {
@@ -180,7 +477,10 @@ document.querySelectorAll("th[data-key]").forEach((th) => th.addEventListener("c
   state.sortKey = th.dataset.key;
   render();
 }));
-["search", "quality", "day", "suspect"].forEach((id) => $(id).addEventListener("input", render));
+["search", "day", "suspect"].forEach((id) => $(id).addEventListener("input", render));
+addEventListener("resize", renderChips);
+setupFacetPicker();
+setupQualityPicker();
 load();
 </script>
 </body>

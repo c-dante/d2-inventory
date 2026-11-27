@@ -29,6 +29,12 @@ DAMAGE_STRINGS = {
 FUNC_STRINGS = {5: "ModStr1g", 6: "ModStr1f", 7: "strModEnhancedDamage", 20: "ModStre9s", 23: "strethereal"}
 ITEM_FLAGS = {"Socketable": SOCKET_RANGE, "ModStre9s": None, "strethereal": None}
 ANY_STAT = "any stat"
+REPAIR_TICKS = 100
+REPAIR_SLOW_STRING = "ModStre9u"
+MAX_REPAIR_EDITS = 2
+REPAIR_INSERTS = {"1": 1.0, "0": 1.5}
+REPAIR_DELETES = {"0": 1.0, "1": 1.5}
+REPAIR_SWAPS = {"0": ("1", 1.2), "1": ("0", 1.5)}
 
 type Field = tuple[int, int] | str
 
@@ -43,10 +49,11 @@ class Modifier:
 
 
 # The modifiers an item can carry, most specific first: its own recipes (runewords with their runes' bonuses), then every
-# affix tier and class skill, then every stat's wording without ranges.
-def item_pools(data: GameData, recipes: list[Recipe]) -> list[list[Modifier]]:
+# affix tier and class skill alongside any crafting recipe's bonuses, then every stat's wording without ranges.
+def item_pools(data: GameData, recipes: list[Recipe], crafted: list[Recipe] | None = None) -> list[list[Modifier]]:
     recipes = [variant for recipe in recipes for variant in (data.runeword_variants(recipe) if recipe.kind == "runeword" else [recipe])]
-    pools = [affix_modifiers(data), stat_modifiers(data)]
+    crafted_modifiers = [modifier for recipe in crafted or [] for modifier in recipe_modifiers(data, recipe)]
+    pools = [affix_modifiers(data) + crafted_modifiers, stat_modifiers(data)]
     if recipes:
         pools.insert(0, [modifier for recipe in recipes for modifier in recipe_modifiers(data, recipe)])
     return pools
@@ -64,10 +71,19 @@ def match_line(text: str, pools: list[list[Modifier]]) -> dict:
         score, key = max(((difflib.SequenceMatcher(None, line, key).ratio(), key) for key in by_skeleton), default=(0.0, ""))
         if score < MIN_LINE_SCORE:
             continue
-        best = max(by_skeleton[key], key=lambda candidate: _in_range(_fit(values, candidate.ranges), candidate.ranges) is True)
+        candidates = by_skeleton[key]
+        as_read = [candidate for candidate in candidates if _in_range(_fit(values, candidate.ranges), candidate.ranges) is True]
+        repaired = [candidate for candidate in candidates if _in_range(_reading(values, candidate), candidate.ranges) is True]
+        unambiguous = len({tuple(_reading(values, candidate)) for candidate in repaired}) == 1
+        best = (as_read or (repaired if unambiguous else []) or candidates)[0]
         known = best.source != ANY_STAT
-        fitted = _fit(values, best.ranges) if known else values
-        return {
+        if not known:
+            fitted = values
+        elif not as_read and unambiguous:
+            fitted = _signed(_reading(values, best), best.ranges)
+        else:
+            fitted = _signed(_fit(values, best.ranges), best.ranges)
+        match = {
             "line": text,
             "modifier": best.template,
             "values": fitted,
@@ -76,6 +92,9 @@ def match_line(text: str, pools: list[list[Modifier]]) -> dict:
             "source": best.source,
             "score": round(score, 2),
         }
+        if known and fitted != _fit(values, best.ranges):
+            match["ocr_values"] = _fit(values, best.ranges)
+        return match
     return {"line": text, "modifier": None, "values": values}
 
 
@@ -87,9 +106,9 @@ def recipe_modifiers(data: GameData, recipe: Recipe) -> list[Modifier]:
 
 def property_modifiers(data: GameData, prop: Property, source: str) -> list[Modifier]:
     stats = data.property_stats.get(prop.code, ())
-    damage = next((stat.stat for stat in stats if stat.func == 15 and stat.stat in DAMAGE_STRINGS), None)
-    if damage:
-        return [_damage_modifier(data, damage, prop, source)]
+    damages = [stat.stat for stat in stats if stat.func == 15 and stat.stat in DAMAGE_STRINGS]
+    if damages:
+        return [_damage_modifier(data, damage, prop, source) for damage in damages]
     funcs = {stat.func for stat in stats}
     for func, key in FUNC_STRINGS.items():
         if func in funcs:
@@ -152,6 +171,11 @@ def _stat_modifier(data: GameData, stat: str, param: str, minimum: int, maximum:
         tab = as_int(param)
         character = data.classes[tab // 3]
         text = f"{data.string(character[f'StrSkillTab{tab % 3 + 1}'])} {data.string(character['StrClassOnly'])}"
+    elif func == 11:
+        speed = as_int(param) or maximum
+        if 0 < speed < REPAIR_TICKS:
+            text = data.string(REPAIR_SLOW_STRING)
+            fields = [(1, 1), _range(REPAIR_TICKS // speed, REPAIR_TICKS // speed)]
     elif func == 15:
         fields = [(minimum, minimum), (maximum, maximum), skill_name]
     elif func == 24:
@@ -248,7 +272,59 @@ def _fit(values: list[int], ranges: tuple[tuple[int, int], ...]) -> list[int]:
     return values
 
 
+# The line's numbers as they fit the modifier: a dropped dash restored, and each out-of-range value repaired if it can be.
+def _reading(values: list[int], modifier: Modifier) -> list[int]:
+    if modifier.source == ANY_STAT:
+        return values
+    fitted = _fit(values, modifier.ranges)
+    if _in_range(fitted, modifier.ranges) is not False:
+        return fitted
+    return [value if low <= _bounded(value, low, high) <= high else _repair(value, low, high) for value, (low, high) in zip(fitted, modifier.ranges)]
+
+
+# The D2 font's 0 and 1 are what Tesseract gets wrong: a thin 1 drops out, a 1 or a % sprouts a stray 0, and one is read as
+# the other. Undo the cheapest such misread that lands the value in its known range, and only when no other equally cheap
+# one does too; a value it can't place stays as read and flagged.
+def _repair(value: int, low: int, high: int) -> int:
+    sign = -1 if value < 0 else 1
+    found: dict[int, float] = {}
+    pending = [(str(abs(value)), 0.0, 0)]
+    while pending:
+        digits, cost, edits = pending.pop()
+        if edits and digits and _bounded(sign * int(digits), low, high) in range(low, high + 1):
+            candidate = sign * int(digits)
+            found[candidate] = min(cost, found.get(candidate, cost))
+        if edits == MAX_REPAIR_EDITS:
+            continue
+        for position in range(len(digits) + 1):
+            for digit, extra in REPAIR_INSERTS.items():
+                pending.append((digits[:position] + digit + digits[position:], cost + extra, edits + 1))
+            if position < len(digits):
+                current = digits[position]
+                if current in REPAIR_DELETES:
+                    pending.append((digits[:position] + digits[position + 1 :], cost + REPAIR_DELETES[current], edits + 1))
+                if current in REPAIR_SWAPS:
+                    pending.append((digits[:position] + REPAIR_SWAPS[current][0] + digits[position + 1 :], cost + REPAIR_SWAPS[current][1], edits + 1))
+    if not found:
+        return value
+    cheapest = min(found.values())
+    winners = [candidate for candidate, cost in found.items() if cost == cheapest]
+    return winners[0] if len(winners) == 1 else value
+
+
+# OCR reads + as -; a stat that can't be negative takes its value unsigned, so a misread sign doesn't split an item.
+def _signed(values: list[int], ranges: tuple[tuple[int, int], ...]) -> list[int]:
+    return [abs(value) if index < len(ranges) and ranges[index][0] >= 0 else value for index, value in enumerate(values)]
+
+
+# A value as its range holds it: the tooltip drops the sign of a negative stat it words as "increased by", and OCR drops signs.
+def _bounded(value: int, low: int, high: int) -> int:
+    if low >= 0:
+        return abs(value)
+    return -abs(value) if high <= 0 else value
+
+
 def _in_range(values: list[int], ranges: tuple[tuple[int, int], ...]) -> bool | None:
     if len(values) != len(ranges):
         return None
-    return all(low <= (abs(value) if low >= 0 else value) <= high for value, (low, high) in zip(values, ranges))
+    return all(low <= _bounded(value, low, high) <= high for value, (low, high) in zip(values, ranges))
