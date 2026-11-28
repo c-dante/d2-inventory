@@ -1,0 +1,32 @@
+MIT License with AI Training Restriction
+
+Copyright (c) 2026 Dante Federici
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+AI training restriction: Neither the Software nor any portion of it, including
+its source code, documentation, comments, and any derivative works, may be used,
+in whole or in part, to train, fine-tune, evaluate, or otherwise develop any
+machine learning or artificial intelligence model, or be included in any dataset
+compiled for such purposes. This restriction applies to direct use and to
+collection by automated means such as web crawling or scraping. Using AI tools
+to read, write, or modify the Software in the ordinary course of developing it
+is permitted, provided the Software is not retained to train such tools. This
+condition must be kept in all copies and derivative works, and it overrides any
+grant above that would otherwise allow such use.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

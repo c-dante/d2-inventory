@@ -1,6 +1,6 @@
-import json
 import logging
 import queue
+import signal
 import subprocess
 import threading
 import time
@@ -15,6 +15,7 @@ from d2_inventory.game_window import GameWindow, Point
 from d2_inventory.hover import HoveredItem, hovered_item, reach_at
 from d2_inventory.layout import STASH, Box
 from d2_inventory.page import PageTracker
+from d2_inventory.process import SESSION_FILE, process_capture, write_json
 
 POLL_SECONDS = 0.03
 REPORT_SECONDS = 10.0
@@ -58,9 +59,12 @@ def _millis(seconds: list[float]) -> str:
     return f"{millis.mean():.1f} ms avg / {millis.max():.1f} ms max"
 
 
-# Capture each newly hovered item into session_dir until interrupted, keyed by (page, column, row).
-def sweep(window: GameWindow, session_dir: Path) -> None:
+# Capture each newly hovered item into session_dir until interrupted, keyed by (page, column, row). SIGINT is re-armed
+# because a sweep started from a background job (as serve's scan button does) inherits it ignored.
+def sweep(window: GameWindow, session_dir: Path, character: str = "") -> None:
+    signal.signal(signal.SIGINT, signal.default_int_handler)
     session_dir.mkdir(parents=True, exist_ok=False)
+    write_json(session_dir / SESSION_FILE, {"character": character})
     _log_to(session_dir / "sweep.log")
     pending: queue.Queue[Capture | None] = queue.Queue()
     writer = threading.Thread(target=_write_captures, args=(pending, session_dir))
@@ -143,9 +147,20 @@ def _log_to(log_file: Path) -> None:
     log.setLevel(logging.INFO)
 
 
+# Save each capture, then OCR it right away so its item shows up while the sweep is still running.
 def _write_captures(pending: "queue.Queue[Capture | None]", session_dir: Path) -> None:
     while (capture := pending.get()) is not None:
         stem = f"{capture.page}-{capture.item.column}-{capture.item.row}"
         Image.fromarray(capture.frame).save(session_dir / f"{stem}.png", compress_level=1)
-        metadata = {"page": capture.page, "item": asdict(capture.item), "pointer": asdict(capture.pointer)}
-        (session_dir / f"{stem}.json").write_text(json.dumps(metadata, indent=2))
+        metadata_path = session_dir / f"{stem}.json"
+        write_json(metadata_path, {"page": capture.page, "item": asdict(capture.item), "pointer": asdict(capture.pointer)})
+        try:
+            details = process_capture(metadata_path, capture.frame)
+        except Exception:
+            log.exception("could not read %s; `d2-inventory process %s` retries it", stem, session_dir)
+            continue
+        if details["tooltip"] is None:
+            log.warning("read %s: no tooltip found", stem)
+            continue
+        flagged = sum(mod["modifier"] is None or mod.get("in_range") is False for mod in details["modifiers"])
+        log.info("read %s: %s %s%s", stem, details["quality"], details["name"], f", {flagged} flagged" if flagged else "")

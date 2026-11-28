@@ -1,0 +1,29 @@
+:root { color-scheme: dark; --bg: #111; --panel: #1b1b1b; --line: #2c2c2c; --muted: #8a8a8a; }
+body { margin: 0; font: 14px/1.4 system-ui, sans-serif; background: var(--bg); color: #ddd; }
+header { position: sticky; top: 0; padding: 10px 16px; background: var(--panel); border-bottom: 1px solid var(--line); z-index: 1; }
+header h1 { font-size: 16px; margin: 0; }
+.bar { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+.bar + .bar { margin-top: 8px; }
+nav { display: flex; gap: 4px; margin-right: 8px; }
+nav a { color: var(--muted); text-decoration: none; padding: 4px 8px; border-radius: 4px; }
+nav a:hover { color: #ddd; }
+nav a.current { color: #ddd; background: #2a2d35; }
+input, select, button { background: #222; color: #ddd; border: 1px solid #333; border-radius: 4px; padding: 5px 8px; font: inherit; }
+button { cursor: pointer; }
+button:disabled { opacity: .5; cursor: default; }
+input[type=search] { width: 280px; }
+.muted { color: var(--muted); }
+.unique, .runeword { color: #c7b377; } .set { color: #00ff00; } .rare { color: #ffff64; }
+.magic { color: #6e6eff; } .crafted { color: #ffa800; } .unknown { color: #ff4d4d; }
+.mods { margin: 0; padding: 0; list-style: none; }
+.mods li { white-space: nowrap; cursor: text; }
+.mods li:hover { outline: 1px dotted #666; }
+.mods li.fixed::after { content: " ✎"; color: #8fd18f; }
+.mods li.repaired::after { content: " ≈"; color: #e0c060; }
+.mods li.verified::after { content: " ✓"; color: #8fd18f; }
+.mods button.confirm { padding: 0 4px; line-height: 1.2; background: none; color: #8fd18f; border: 1px solid #555; border-radius: 3px; visibility: hidden; }
+.mods li:hover button.confirm { visibility: visible; }
+.mods input.fix { width: 32em; font: inherit; background: #111; color: inherit; border: 1px solid #8fd18f; }
+.value { color: #6e6eff; font-weight: 600; }
+.range { color: var(--muted); }
+.bad { color: #ff4d4d; } .unmatched { color: #ff4d4d; font-style: italic; }

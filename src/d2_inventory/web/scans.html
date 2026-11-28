@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>d2-inventory · scans</title>
+<link rel="stylesheet" href="/common.css">
+<style>
+  main { padding: 12px 16px; }
+  table { border-collapse: collapse; }
+  th, td { padding: 6px 12px; text-align: left; border-bottom: 1px solid var(--line); }
+  th { color: var(--muted); font-weight: 600; }
+  td.number { text-align: right; font-variant-numeric: tabular-nums; }
+  td.unique { color: #e0c060; }
+  .tag { font-size: 12px; padding: 1px 6px; border-radius: 3px; background: #2a2d35; color: var(--muted); }
+  .tag.live { background: #3a3320; color: #e0c060; }
+  button.delete:hover:not(:disabled) { border-color: #ff4d4d; color: #ff4d4d; }
+  .empty { color: var(--muted); }
+</style>
+</head>
+<body>
+<header>
+  <div class="bar">
+    <h1>d2-inventory</h1>
+    <nav><a href="/">Inventory</a><a href="/scan">Scan</a><a href="/scans" class="current">Scans</a></nav>
+    <button id="dedupe" type="button" title="delete scans whose every item is also in a newer scan">Remove duplicates</button>
+    <button id="keep-newest" type="button" title="delete every scan but the newest one for each character">Keep newest per character</button>
+    <span id="summary" class="muted"></span>
+  </div>
+</header>
+<main>
+  <table>
+    <thead><tr><th>Scan</th><th>Character</th><th>Items</th><th>Flagged</th><th title="items no other scan has; deleting the scan removes them from the inventory">Only here</th><th></th><th></th></tr></thead>
+    <tbody id="rows"></tbody>
+  </table>
+</main>
+<script src="/common.js"></script>
+<script>
+const state = { scans: [], running: null };
+
+// Items that leave the inventory if these scans go: copies of a fingerprint beyond what the remaining scans hold.
+function itemsLost(names) {
+  const removed = state.scans.filter((scan) => names.includes(scan.name));
+  const kept = state.scans.filter((scan) => !names.includes(scan.name));
+  const fingerprints = new Set(removed.flatMap((scan) => Object.keys(scan.fingerprints)));
+  let lost = 0;
+  for (const fingerprint of fingerprints) {
+    const most = (scans) => Math.max(0, ...scans.map((scan) => scan.fingerprints[fingerprint] || 0));
+    lost += Math.max(0, most(removed) - most(kept));
+  }
+  return lost;
+}
+
+// A scan whose every item, copy for copy, is in some newer scan; deleting all of them together loses nothing.
+function isDuplicate(scan, index) {
+  const newer = state.scans.slice(0, index);
+  return Object.entries(scan.fingerprints).every(([fingerprint, count]) => newer.some((other) => (other.fingerprints[fingerprint] || 0) >= count));
+}
+
+const deletable = (scans) => scans.filter((scan) => scan.name !== state.running).map((scan) => scan.name);
+
+function duplicates() {
+  return deletable(state.scans.filter((scan, index) => index > 0 && isDuplicate(scan, index)));
+}
+
+function olderPerCharacter() {
+  const newest = new Set();
+  return deletable(state.scans.filter((scan) => {
+    const key = scan.character || "";
+    if (newest.has(key)) return true;
+    newest.add(key);
+    return false;
+  }));
+}
+
+async function remove(names) {
+  if (!names.length) return;
+  const lost = itemsLost(names);
+  const which = names.map((name) => scanLabel(name, state.scans.find((scan) => scan.name === name).character)).join("\n");
+  const warning = lost ? `${lost} items are only in ${names.length > 1 ? "these scans" : "this scan"} and will leave the inventory.` : "No items leave the inventory.";
+  if (!confirm(`Delete ${names.length > 1 ? `${names.length} scans` : "this scan"} and their captures?\n\n${which}\n\n${warning}`)) return;
+  await postJson("/api/scans/delete", { sessions: names });
+  await load();
+}
+
+function row(scan, index) {
+  const live = scan.name === state.running;
+  const button = element("button", { className: "delete", type: "button", textContent: "Delete", disabled: live, title: live ? "stop the scan first" : "" });
+  button.addEventListener("click", () => remove([scan.name]));
+  const tag = live ? element("span", { className: "tag live", textContent: "scanning" })
+    : index > 0 && isDuplicate(scan, index) ? element("span", { className: "tag", textContent: scan.items ? "duplicate" : "empty", title: "every item is also in a newer scan" })
+    : "";
+  const unique = itemsLost([scan.name]);
+  return element("tr", {}, [
+    element("td", { textContent: scanLabel(scan.name), title: scan.name }),
+    element("td", { textContent: scan.character || "—", className: scan.character ? "" : "muted" }),
+    element("td", { className: "number", textContent: scan.items, title: `${scan.captures} captures` }),
+    element("td", { className: "number", textContent: scan.flagged || "" }),
+    element("td", { className: `number${unique ? " unique" : ""}`, textContent: unique }),
+    element("td", {}, [tag]),
+    element("td", {}, [button]),
+  ]);
+}
+
+function render() {
+  const rows = $("rows");
+  rows.replaceChildren(...state.scans.map(row));
+  if (!state.scans.length) rows.replaceChildren(element("tr", {}, [element("td", { className: "empty", colSpan: 7, textContent: "No scans yet." })]));
+  const dupes = duplicates(), older = olderPerCharacter();
+  $("dedupe").textContent = `Remove duplicates (${dupes.length})`;
+  $("dedupe").disabled = !dupes.length;
+  $("keep-newest").textContent = `Keep newest per character (${older.length})`;
+  $("keep-newest").disabled = !older.length;
+  const items = state.scans.reduce((sum, scan) => sum + scan.items, 0);
+  $("summary").textContent = `${state.scans.length} scans · ${items} captured items`;
+}
+
+async function load() {
+  const [scans, scan] = await Promise.all(["/api/scans", "/api/scan"].map(async (url) => (await fetch(url)).json()));
+  state.scans = scans;
+  state.running = scan.phase === "scanning" ? scan.session : null;
+  render();
+}
+
+$("dedupe").addEventListener("click", () => remove(duplicates()));
+$("keep-newest").addEventListener("click", () => remove(olderPerCharacter()));
+load();
+</script>
+</body>
+</html>

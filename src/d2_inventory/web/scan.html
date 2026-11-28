@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>d2-inventory · scan</title>
+<link rel="stylesheet" href="/common.css">
+<style>
+  body { height: 100vh; display: flex; flex-direction: column; }
+  #character { width: 180px; }
+  #scan-button.active { border-color: #ff4d4d; color: #ff4d4d; }
+  #status { color: var(--muted); }
+  #status.active { color: #e0c060; }
+  #status.failed { color: #ff4d4d; }
+  .layout { flex: 1; display: flex; min-height: 0; }
+  #items { flex: 1; overflow-y: auto; padding: 12px 16px; display: flex; flex-direction: column; gap: 10px; }
+  .empty { color: var(--muted); padding: 24px 0; max-width: 60ch; }
+  .card { display: flex; gap: 14px; padding: 10px; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; }
+  .card.suspect { border-color: #6b2f2f; }
+  .card img { display: block; max-width: 300px; max-height: 360px; border: 1px solid #333; }
+  .card h3 { margin: 0; font-size: 15px; }
+  .card .where { color: var(--muted); font-size: 12px; margin: 2px 0 8px; }
+  aside { width: 380px; border-left: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; }
+  aside h2 { margin: 0; padding: 10px 12px; font-size: 13px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); border-bottom: 1px solid var(--line); }
+  #log { flex: 1; margin: 0; padding: 8px 12px; overflow-y: auto; font: 11px/1.5 ui-monospace, monospace; white-space: pre-wrap; word-break: break-word; }
+  #log .read { color: #8fd18f; } #log .flagged { color: #e0c060; } #log .problem { color: #ff4d4d; }
+</style>
+</head>
+<body>
+<header>
+  <div class="bar">
+    <h1>d2-inventory</h1>
+    <nav><a href="/">Inventory</a><a href="/scan" class="current">Scan</a><a href="/scans">Scans</a></nav>
+    <label>Character <input id="character" list="characters" placeholder="for personal stash" autocomplete="off"></label>
+    <datalist id="characters"></datalist>
+    <button id="scan-button" type="button">Start scan</button>
+    <span id="status"></span>
+  </div>
+</header>
+<div class="layout">
+  <section id="items"></section>
+  <aside><h2>Scan log</h2><pre id="log"></pre></aside>
+</div>
+<script src="/common.js"></script>
+<script>
+const POLL_MS = 1500;
+const state = { scan: null, items: [], timer: null };
+
+function statusText(scan) {
+  if (scan.phase === "scanning") return `Scanning · ${scan.captures} captured`;
+  if (!scan.session) return "";
+  return {
+    failed: "Scan failed · see the log",
+    empty: `Last scan ${scanLabel(scan.session)} captured nothing`,
+  }[scan.outcome] || `Last scan ${scanLabel(scan.session)} · ${scan.captures} items`;
+}
+
+function renderStatus(scan) {
+  const scanning = scan.phase === "scanning";
+  const button = $("scan-button");
+  button.textContent = scanning ? "Stop scan" : "Start scan";
+  button.classList.toggle("active", scanning);
+  const status = $("status");
+  status.textContent = statusText(scan);
+  status.className = scanning ? "active" : scan.outcome === "failed" ? "failed" : "";
+  if (document.activeElement !== $("character")) $("character").value = scan.character || "";
+  $("characters").replaceChildren(...scan.characters.map((name) => element("option", { value: name })));
+}
+
+function renderLog(lines) {
+  const log = $("log");
+  const atBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 24;
+  log.replaceChildren(...lines.map((line) => element("div", {
+    textContent: line,
+    className: / flagged$/.test(line) ? "flagged" : /WARNING|ERROR|Traceback|Error/.test(line) ? "problem" : / INFO read /.test(line) ? "read" : "",
+  })));
+  if (atBottom) log.scrollTop = log.scrollHeight;
+}
+
+function card(item) {
+  const image = item.crop ? element("img", { src: `/captures/${item.crop}`, alt: item.name || item.id }) : element("div", { className: "muted", textContent: "no tooltip" });
+  const cell = item.item ? ` · ${item.item.grid} ${item.item.column},${item.item.row}` : "";
+  return element("article", { className: `card${isSuspect(item) ? " suspect" : ""}` }, [
+    image,
+    element("div", {}, [
+      element("h3", { className: item.quality || "", textContent: item.name || "(unreadable name)" }),
+      element("div", { className: "where", textContent: `${[item.base, item.quality].filter(Boolean).join(" · ")} — ${pageLabel(item)}${cell}` }),
+      modifierList(item),
+    ]),
+  ]);
+}
+
+// Redraw the item cards. A poll leaves a line being edited alone; the edit's save or cancel redraws instead.
+function renderItems(fromPoll = false) {
+  if (fromPoll && document.activeElement?.classList.contains("fix")) return;
+  const section = $("items");
+  if (!state.items.length) {
+    section.replaceChildren(element("p", { className: "empty", textContent: state.scan?.phase === "scanning"
+      ? "Hover each item in the stash; captured items appear here as they are read."
+      : "Set the character whose personal stash and inventory you'll hover, open the stash in D2R, and press Start scan." }));
+    return;
+  }
+  section.replaceChildren(...state.items.map(card));
+}
+
+async function loadItems(fromPoll = false) {
+  state.items = state.scan?.session ? await (await fetch(`/api/session?name=${encodeURIComponent(state.scan.session)}`)).json() : [];
+  renderItems(fromPoll);
+}
+
+// Follow the scan: refresh the log every poll and the cards whenever a capture is added, until the sweep stops.
+async function poll() {
+  const scan = await (await fetch("/api/scan")).json();
+  const changed = !state.scan || scan.session !== state.scan.session || scan.captures !== state.scan.captures || scan.phase !== state.scan.phase;
+  const reading = scan.phase === "scanning" && state.items.length < scan.captures;
+  state.scan = scan;
+  renderStatus(scan);
+  renderLog(scan.log);
+  if (changed || reading) await loadItems(true);
+  clearTimeout(state.timer);
+  if (scan.phase === "scanning") state.timer = setTimeout(poll, POLL_MS);
+}
+
+$("scan-button").addEventListener("click", async () => {
+  const scanning = state.scan?.phase === "scanning";
+  await postJson(scanning ? "/api/scan/stop" : "/api/scan/start", { character: $("character").value });
+  poll();
+});
+$("character").addEventListener("change", async () => {
+  await postJson("/api/scan/character", { character: $("character").value });
+  await poll();
+  await loadItems(true);
+});
+hooks.reload = () => loadItems();
+hooks.render = () => renderItems();
+poll();
+</script>
+</body>
+</html>

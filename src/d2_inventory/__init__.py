@@ -6,11 +6,14 @@ from PIL import Image, ImageDraw
 
 from d2_inventory.game_window import GameWindow
 from d2_inventory.hover import TINT_THRESHOLD, hovered_item, reach_at, tint_score
+from d2_inventory.inventory import SESSION_FORMAT
 from d2_inventory.layout import GRIDS, PAGE_LABEL, SCREEN_HEIGHT, SCREEN_WIDTH
 from d2_inventory.page import PageTracker
 from d2_inventory.process import process_session
 from d2_inventory.sweep import sweep
 from d2_inventory.web import serve, serve_with_reload
+
+ASPECT_TOLERANCE = 3
 
 
 def main() -> None:
@@ -19,7 +22,9 @@ def main() -> None:
     snap_parser = commands.add_parser("snap", help="save one frame with the grid layout drawn over it")
     snap_parser.add_argument("output", type=Path, nargs="?", default=Path("snap.png"))
     sweep_parser = commands.add_parser("sweep", help="capture every item you hover into captures/<session>/")
-    sweep_parser.add_argument("--session", default=f"{datetime.now():%Y%m%d-%H%M%S}", help="session label (default: start time)")
+    sweep_parser.add_argument("--session", default=datetime.now().strftime(SESSION_FORMAT), help="session label (default: start time)")
+    sweep_parser.add_argument("--captures-dir", type=Path, default=Path("captures"))
+    sweep_parser.add_argument("--character", default="", help="whose personal stash and inventory this sweep covers")
     process_parser = commands.add_parser("process", help="OCR the tooltips of a sweep session into its capture JSON")
     process_parser.add_argument("session_dir", type=Path, help="e.g. captures/20261124-190630")
     process_parser.add_argument("--rematch", action="store_true", help="re-clean and re-match the stored OCR text without running Tesseract")
@@ -39,13 +44,16 @@ def main() -> None:
     if args.command == "snap":
         snap(window, args.output)
     else:
-        sweep(window, Path("captures") / args.session)
+        sweep(window, args.captures_dir / args.session, args.character)
 
 
 def open_game_window() -> GameWindow:
-    window = GameWindow()
-    if (window.width, window.height) != (SCREEN_WIDTH, SCREEN_HEIGHT):
-        raise SystemExit(f"D2R is {window.width}x{window.height}; the layout is measured for {SCREEN_WIDTH}x{SCREEN_HEIGHT}. Set that resolution in D2R's video options.")
+    window = GameWindow(SCREEN_HEIGHT)
+    if abs(window.width - SCREEN_WIDTH) > ASPECT_TOLERANCE:
+        raise SystemExit(
+            f"D2R is {window.pixel_width}x{window.pixel_height}; the layout needs a 16:9 window such as 1920x1080, 2560x1440 or "
+            "3840x2160. Set one in D2R's video options."
+        )
     return window
 
 

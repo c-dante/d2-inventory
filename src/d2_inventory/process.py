@@ -1,4 +1,5 @@
 import json
+import os
 import re
 import time
 from dataclasses import asdict
@@ -13,6 +14,7 @@ from d2_inventory.modifiers import item_pools, match_line
 from d2_inventory.names import identify
 from d2_inventory.tooltip import TooltipLine, clean_text, find_tooltip, read_tooltip
 
+SESSION_FILE = "session.json"
 MODIFIER_COLOR = "blue"
 RUNE_QUOTES = ("'", '"')
 ATTACK_SPEED_LINE = re.compile(r"\bclass\b.*\battack speed$", re.IGNORECASE)
@@ -30,40 +32,68 @@ NAME_COLOR_QUALITY = {
 # Add tooltip text, name, base, quality and properties to every capture's JSON in a sweep session. Rematching reuses each
 # capture's stored OCR output, re-cleaning and re-matching it without running Tesseract again.
 def process_session(session_dir: Path, rematch: bool = False) -> None:
-    captures = sorted(path for path in session_dir.glob("*.json"))
+    captures = capture_paths(session_dir)
     if not captures:
         raise SystemExit(f"No capture JSON files in {session_dir}; pass a folder under captures/ written by `d2-inventory sweep`.")
     started = time.monotonic()
     missing = 0
     for index, metadata_path in enumerate(captures, start=1):
-        metadata = json.loads(metadata_path.read_text())
         if rematch:
-            if metadata.get("tooltip"):
-                lines = [TooltipLine(clean_text(line["raw"]), line["raw"], line["color"]) for line in metadata["tooltip"]["lines"]]
-                metadata["tooltip"]["lines"] = [asdict(line) for line in lines]
-                metadata.update(item_details(lines))
-                metadata_path.write_text(json.dumps(metadata, indent=2))
+            rematch_capture(metadata_path)
             continue
-        frame = np.asarray(Image.open(metadata_path.with_suffix(".png")).convert("RGB"))
-        item = metadata["item"]
-        span = grid_named(item["grid"]).span_box(item["column"], item["row"], item["width"], item["height"])
-        box = find_tooltip(frame, (span.left + span.right) // 2)
-        if box is None:
+        metadata = process_capture(metadata_path)
+        if metadata["tooltip"] is None:
             missing += 1
-            metadata["tooltip"] = None
             print(f"[{index}/{len(captures)}] {metadata_path.stem}: no tooltip found")
         else:
-            lines = read_tooltip(frame, box)
-            crop_name = f"{metadata_path.stem}.tooltip.png"
-            Image.fromarray(frame[box.top : box.bottom + 1, box.left : box.right + 1]).save(session_dir / crop_name)
-            metadata["tooltip"] = {"box": asdict(box), "crop": crop_name, "lines": [asdict(line) for line in lines]}
-            metadata.update(item_details(lines))
             print(f"[{index}/{len(captures)}] {metadata_path.stem}: {metadata['quality']} {metadata['name']!r} {metadata['base'] or ''}")
-        metadata_path.write_text(json.dumps(metadata, indent=2))
     if rematch:
         print(f"rematched {len(captures)} captures in {time.monotonic() - started:.0f}s")
         return
     print(f"processed {len(captures)} captures in {time.monotonic() - started:.0f}s, {missing} without a tooltip")
+
+
+# A session's capture JSON files, without its session settings.
+def capture_paths(session_dir: Path) -> list[Path]:
+    return sorted(path for path in session_dir.glob("*.json") if path.name != SESSION_FILE)
+
+
+# OCR one capture's tooltip and save its text, name, base, quality and modifiers into its JSON; frame skips re-reading the
+# screenshot when the caller still has it.
+def process_capture(metadata_path: Path, frame: np.ndarray | None = None) -> dict:
+    metadata = json.loads(metadata_path.read_text())
+    if frame is None:
+        frame = np.asarray(Image.open(metadata_path.with_suffix(".png")).convert("RGB"))
+    item = metadata["item"]
+    span = grid_named(item["grid"]).span_box(item["column"], item["row"], item["width"], item["height"])
+    box = find_tooltip(frame, (span.left + span.right) // 2)
+    if box is None:
+        metadata["tooltip"] = None
+    else:
+        lines = read_tooltip(frame, box)
+        crop_name = f"{metadata_path.stem}.tooltip.png"
+        Image.fromarray(frame[box.top : box.bottom + 1, box.left : box.right + 1]).save(metadata_path.parent / crop_name)
+        metadata["tooltip"] = {"box": asdict(box), "crop": crop_name, "lines": [asdict(line) for line in lines]}
+        metadata.update(item_details(lines))
+    write_json(metadata_path, metadata)
+    return metadata
+
+
+def rematch_capture(metadata_path: Path) -> None:
+    metadata = json.loads(metadata_path.read_text())
+    if not metadata.get("tooltip"):
+        return
+    lines = [TooltipLine(clean_text(line["raw"]), line["raw"], line["color"]) for line in metadata["tooltip"]["lines"]]
+    metadata["tooltip"]["lines"] = [asdict(line) for line in lines]
+    metadata.update(item_details(lines))
+    write_json(metadata_path, metadata)
+
+
+# Write JSON through a temporary file so a reader polling the session never sees half a file.
+def write_json(path: Path, data: dict) -> None:
+    temporary = path.with_name(f".{path.name}.tmp")
+    temporary.write_text(json.dumps(data, indent=2))
+    os.replace(temporary, path)
 
 
 # Name and quality come from the first line's colour; unique, set, rare and crafted items put the base on a second line
